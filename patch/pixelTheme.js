@@ -3084,6 +3084,251 @@ const GLASS_QUALITY_JS = `(() => {
   return 'installed';
 })()`;
 
+// ============================================================================
+// Titlebar theme switcher button (mounted right after "窗口" / "Window" menu)
+// ============================================================================
+const ALLOWED_SWITCH_THEMES = {
+    glass: "glass-theme",
+    matcha: "matcha-theme",
+    phantom: "phantom-theme",
+    doodle: "doodle-theme",
+    pixel: "pixel-theme",
+};
+
+function buildThemeSwitcherScript(activeThemeDir) {
+    const activeKey = String(activeThemeDir || "").replace(/-theme$/, "").toLowerCase();
+    return `(() => {
+  const ACTIVE_KEY = ${JSON.stringify(activeKey)};
+  const BTN_ID = "px-theme-switcher-btn";
+  const MENU_ID = "px-theme-switcher-menu";
+  const STYLE_ID = "px-theme-switcher-style";
+  const THEMES = [
+    { key: "glass",   icon: "🔮", label: "液态玻璃" },
+    { key: "matcha",  icon: "🍵", label: "抹茶手帐" },
+    { key: "phantom", icon: "🎭", label: "怪盗波普" },
+    { key: "doodle",  icon: "✒️", label: "漫画手绘" },
+    { key: "pixel",   icon: "👾", label: "复古像素" }
+  ];
+
+  function ensureStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = \`
+      #\${BTN_ID} {
+        -webkit-app-region: no-drag !important;
+        app-region: no-drag !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+        height: 24px !important;
+        padding: 0 8px !important;
+        margin-left: 2px !important;
+        border: none !important;
+        border-radius: 4px !important;
+        background: transparent !important;
+        color: inherit !important;
+        font: inherit !important;
+        font-size: 12px !important;
+        line-height: 1 !important;
+        cursor: pointer !important;
+        user-select: none !important;
+        opacity: 0.9 !important;
+        transition: background-color 120ms ease, opacity 120ms ease !important;
+      }
+      #\${BTN_ID}:hover, #\${BTN_ID}[aria-expanded="true"] {
+        background: rgba(128, 128, 128, 0.22) !important;
+        opacity: 1 !important;
+      }
+      #\${BTN_ID}.px-ts-fallback {
+        position: fixed !important;
+        top: 5px !important;
+        left: 256px !important;
+        z-index: 2147483646 !important;
+        color: #e5e7eb !important;
+      }
+      #\${MENU_ID} {
+        position: fixed !important;
+        z-index: 2147483647 !important;
+        min-width: 152px !important;
+        padding: 4px !important;
+        border-radius: 8px !important;
+        background: rgba(24, 24, 28, 0.94) !important;
+        color: #f3f4f6 !important;
+        border: 1px solid rgba(255, 255, 255, 0.14) !important;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42) !important;
+        backdrop-filter: blur(14px) !important;
+        -webkit-app-region: no-drag !important;
+        font-size: 12px !important;
+        display: none;
+        flex-direction: column !important;
+        gap: 2px !important;
+      }
+      body.theme-light #\${MENU_ID} {
+        background: rgba(252, 252, 250, 0.96) !important;
+        color: #1f2937 !important;
+        border: 1px solid rgba(0, 0, 0, 0.12) !important;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16) !important;
+      }
+      #\${MENU_ID}.open { display: flex !important; }
+      #\${MENU_ID} .px-ts-item {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 10px !important;
+        width: 100% !important;
+        padding: 6px 9px !important;
+        border: none !important;
+        border-radius: 5px !important;
+        background: transparent !important;
+        color: inherit !important;
+        font: inherit !important;
+        text-align: left !important;
+        cursor: pointer !important;
+      }
+      #\${MENU_ID} .px-ts-item:hover {
+        background: rgba(128, 128, 128, 0.2) !important;
+      }
+      #\${MENU_ID} .px-ts-item.active {
+        font-weight: 600 !important;
+        background: rgba(99, 102, 241, 0.18) !important;
+      }
+      #\${MENU_ID} .px-ts-check {
+        font-size: 11px !important;
+        opacity: 0.9 !important;
+      }
+    \`;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function findWindowMenuAnchor() {
+    const candidates = document.querySelectorAll("button, [role='menuitem'], [role='button']");
+    for (const el of candidates) {
+      if (el.id === BTN_ID) continue;
+      const text = (el.textContent || "").trim();
+      if (text !== "窗口" && text !== "Window") continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.top < 48 && rect.left < 520) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function closeMenu() {
+    const menu = document.getElementById(MENU_ID);
+    const btn = document.getElementById(BTN_ID);
+    if (menu) menu.classList.remove("open");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+
+  function ensureMenu() {
+    let menu = document.getElementById(MENU_ID);
+    if (menu) return menu;
+    menu = document.createElement("div");
+    menu.id = MENU_ID;
+    menu.setAttribute("role", "menu");
+    for (const item of THEMES) {
+      const opt = document.createElement("button");
+      opt.type = "button";
+      opt.className = "px-ts-item" + (item.key === ACTIVE_KEY ? " active" : "");
+      opt.setAttribute("role", "menuitem");
+      opt.innerHTML = "<span>" + item.icon + " " + item.label + "</span><span class='px-ts-check'>" + (item.key === ACTIVE_KEY ? "✓" : "") + "</span>";
+      opt.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeMenu();
+        console.log("[px-theme-switch] " + item.key);
+      });
+      menu.appendChild(opt);
+    }
+    document.body.appendChild(menu);
+    return menu;
+  }
+
+  function createButton() {
+    const btn = document.createElement("button");
+    btn.id = BTN_ID;
+    btn.type = "button";
+    btn.title = "一键切换 Antigravity 主题";
+    btn.setAttribute("aria-expanded", "false");
+    btn.textContent = "主题 ▾";
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const menu = ensureMenu();
+      const isOpen = menu.classList.contains("open");
+      if (isOpen) {
+        closeMenu();
+        return;
+      }
+      const rect = btn.getBoundingClientRect();
+      menu.style.top = Math.round(rect.bottom + 4) + "px";
+      menu.style.left = Math.round(rect.left) + "px";
+      menu.classList.add("open");
+      btn.setAttribute("aria-expanded", "true");
+    });
+    return btn;
+  }
+
+  function mountButton(allowFallback) {
+    ensureStyle();
+    const anchor = findWindowMenuAnchor();
+    let btn = document.getElementById(BTN_ID);
+    if (anchor && anchor.parentElement) {
+      if (!btn) btn = createButton();
+      btn.classList.remove("px-ts-fallback");
+      if (btn.parentElement !== anchor.parentElement || btn.previousElementSibling !== anchor) {
+        anchor.parentElement.insertBefore(btn, anchor.nextSibling);
+      }
+      return true;
+    }
+    if (allowFallback && !btn && document.body) {
+      btn = createButton();
+      btn.classList.add("px-ts-fallback");
+      document.body.appendChild(btn);
+      return true;
+    }
+    return false;
+  }
+
+  if (!window.__pxThemeSwitcherListeners) {
+    window.__pxThemeSwitcherListeners = true;
+    document.addEventListener("click", (e) => {
+      const btn = document.getElementById(BTN_ID);
+      const menu = document.getElementById(MENU_ID);
+      if (!menu || !menu.classList.contains("open")) return;
+      if (btn && btn.contains(e.target)) return;
+      if (menu.contains(e.target)) return;
+      closeMenu();
+    }, true);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeMenu();
+    }, true);
+  }
+
+  let rafPending = false;
+  const observer = new MutationObserver(() => {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(() => {
+      rafPending = false;
+      const anchor = findWindowMenuAnchor();
+      const btn = document.getElementById(BTN_ID);
+      if (anchor && (!btn || btn.classList.contains("px-ts-fallback") || btn.previousElementSibling !== anchor)) {
+        mountButton(false);
+      }
+    });
+  });
+
+  if (!mountButton(false)) {
+    setTimeout(() => mountButton(true), 1800);
+  }
+  if (document.body) {
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
+  return "installed";
+})();`;
+}
+
 /**
  * Injects the pixel theme stylesheet into a window's web contents.
  * Re-injects on every dom-ready so in-app navigations stay themed.
@@ -3211,6 +3456,9 @@ function attachPixelTheme(win) {
                     }
                 })
                 .catch((e) => console.error("[pixel-theme] comment tracker opt failed:", e));
+            // Top-left titlebar one-click theme switcher (mounted right after "窗口" / "Window").
+            wc.executeJavaScript(buildThemeSwitcherScript(path.basename(getThemeDir())), true)
+                .catch((e) => console.error("[pixel-theme] theme switcher failed:", e));
             // Liquid Glass widgets (Phase 2). Only injected if theme declares --px-glass: on.
             if (isGlassTheme()) {
                 wc.executeJavaScript(GLASS_QUALITY_JS, true)
@@ -3235,6 +3483,27 @@ function attachPixelTheme(win) {
             }
         });
         syncTitleBarOverlay(win);
+
+        // Intercept one-click titlebar theme switch message: [px-theme-switch] <key>
+        wc.on("console-message", (...args) => {
+            const msg = args.find((a) => typeof a === "string" && a.startsWith("[px-theme-switch] "));
+            if (!msg) return;
+            try {
+                const key = msg.slice("[px-theme-switch] ".length).trim().toLowerCase();
+                const themeDirName = ALLOWED_SWITCH_THEMES[key];
+                if (!themeDirName) return;
+                const resources = process.resourcesPath || "";
+                const activeFile = path.join(resources, "active-theme.json");
+                fs.writeFileSync(activeFile, JSON.stringify({ theme: themeDirName }, null, 2), "utf-8");
+                cssReadCache.path = null;
+                cssReadCache.css = null;
+                if (!wc.isDestroyed()) {
+                    wc.reload();
+                }
+            } catch (e) {
+                console.error("[pixel-theme] failed to switch theme:", e);
+            }
+        });
 
         // Intercept glass tuning panel persistence message: [px-glass] { ... }
         wc.on("console-message", (...args) => {
