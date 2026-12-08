@@ -141,7 +141,7 @@
   --glass-font-mono: ui-monospace, 'Cascadia Code', 'SF Mono', 'JetBrains Mono', Consolas, 'Microsoft YaHei UI', monospace;
 
   /* ---- 系统窗口按钮与注入器配置 ---- */
-  --px-native-caption: off;
+  --px-native-caption: on;
   --px-chrome-light-bg: #E7ECF7;
   --px-chrome-light-fg: #1C1C1E;
   --px-chrome-dark-bg:  #0D1024;
@@ -151,7 +151,7 @@
   /* ---- 鼠标跟随透镜（注入器 GLASS_LENS_JS，真·液态水滴曲率光学：zsio/liquid-glass 升级）----
      水滴透镜采用球面曲率剖面，产生真实透镜折射、微放大与三通道色散彩虹。
      静止 --glass-lens-idle 毫秒后淡出；文本区保持 --glass-lens-dim 晶莹高透。 */
-  --glass-lens-follow:     on;    /* on | off */
+  --glass-lens-follow:     off;   /* on | off */
   --glass-lens-size:       140;   /* 直径 px（28~360） */
   --glass-lens-refraction: 60;    /* 斯涅尔位移强度 0~100 */
   --glass-lens-bevel:      26;    /* 倒角折射带宽 px（2~100） */
@@ -1616,7 +1616,7 @@ html[data-px-glass="balanced"] {
   --glass-lens-card: var(--glass-lens-xs);
   --glass-blur: 5px;
   --glass-blur-thin: 4px;
-  --glass-lens-follow: on;
+  --glass-lens-follow: off;
   --glass-sheen: 0.08;
 }
 
@@ -1626,7 +1626,7 @@ html[data-px-glass="ultra"] {
   --glass-lens-card: var(--glass-lens-sm);
   --glass-blur: 5px;
   --glass-blur-thin: 4px;
-  --glass-lens-follow: on;
+  --glass-lens-follow: off;
   --glass-sheen: 0.12;
 }
 

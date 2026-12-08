@@ -50,8 +50,9 @@ if ($procs.Count -gt 0) {
 }
 
 # --- 2. Extract the current asar ---
+$AsarPkg   = '@electron/asar@3.2.18'
 Write-Step "Extracting app.asar..."
-npx --yes @electron/asar extract $Asar $Work
+npx --yes $AsarPkg extract $Asar $Work
 if ($LASTEXITCODE -ne 0) { Fail "asar extract failed (is Node.js installed?)" }
 
 $UtilsPath = Join-Path $Work 'dist\utils.js'
@@ -77,27 +78,22 @@ if ($AlreadyPatched) {
     }
 }
 else {
-    # --- 3. Patch dist/utils.js at four stable anchors ---
+    # --- 3. Patch dist/utils.js (supports both legacy BrowserWindow and 2.38+ BaseWindow layouts) ---
     $A1 = 'const loadingOverlay_1 = require("./loadingOverlay");'
-    $A2 = '(0, loadingOverlay_1.attachLoadingOverlay)(win, foregroundColor, backgroundColor);'
-    $A3 = 'void win.loadURL(url);'
-    #  A4/A5 feed pixel colors into the BrowserWindow constructor. These two
-    #  values become titleBarOverlay.color/symbolColor - the OS-drawn caption
-    #  buttons - and the window's own backgroundColor. Setting them here rather
-    #  than calling setTitleBarOverlay() afterwards avoids a timing window where
-    #  Windows paints the stock near-white strip, and kills the startup flash.
-    #  Kept as two single-line anchors on purpose: a multi-line anchor would
-    #  match only if this script's line endings happened to match utils.js.
+    $A2Legacy = '(0, loadingOverlay_1.attachLoadingOverlay)(win, foregroundColor, backgroundColor);'
+    $A2NewLf = "(0, loadingOverlay_1.attachLoadingOverlay)(win, foregroundColor, backgroundColor, {`n        customWindowControls,`n    });"
+    $A2NewCrlf = "(0, loadingOverlay_1.attachLoadingOverlay)(win, foregroundColor, backgroundColor, {`r`n        customWindowControls,`r`n    });"
+    $A3Legacy = 'void win.loadURL(url);'
+    $A3New = 'void loadHubWindowUrl(win, url, { skipBootstrapMint });'
     $A4 = "const backgroundColor = isLight ? '#FAFAFA' : '#131313';"
     $A5 = "const foregroundColor = isLight ? '#383A42' : '#FAFAFA';"
-    #  A6 switches off Windows' own caption buttons. The surrounding code is
-    #    titleBarOverlay: isMacOS() ? false : { color, symbolColor, height }
-    #  so making the condition true yields `false` - no native buttons - and
-    #  the page draws pixel ones instead. Left as a condition rather than a
-    #  literal so `--px-native-caption: on` can hand them back without a
-    #  different patch.
     $A6 = 'titleBarOverlay: isMacOS()'
-    foreach ($a in @($A1, $A2, $A3, $A4, $A5, $A6)) {
+
+    $A2 = if ($Utils.Contains($A2Legacy)) { $A2Legacy } elseif ($Utils.Contains($A2NewCrlf)) { $A2NewCrlf } elseif ($Utils.Contains($A2NewLf)) { $A2NewLf } else { $null }
+    $A3 = if ($Utils.Contains($A3Legacy)) { $A3Legacy } elseif ($Utils.Contains($A3New)) { $A3New } else { $null }
+    if (-not $A2) { Fail "Patch anchor not found in utils.js (attachLoadingOverlay). Nothing was modified." }
+    if (-not $A3) { Fail "Patch anchor not found in utils.js (loadURL / loadHubWindowUrl). Nothing was modified." }
+    foreach ($a in @($A1, $A4, $A5, $A6)) {
         if (-not $Utils.Contains($a)) {
             Fail "Patch anchor not found in utils.js (app version too new?). Nothing was modified. Anchor: $a"
         }
@@ -112,16 +108,17 @@ else {
     [System.IO.File]::WriteAllText($UtilsPath, $Utils, (New-Object System.Text.UTF8Encoding($false)))
 
     # --- 3b. Silence the app's own titlebar-overlay IPC when the overlay is off ---
-    #  Antigravity's UI calls window:set-title-bar-overlay to keep the caption
-    #  in sync with its theme. With native caption buttons disabled that call
-    #  throws "Titlebar overlay is not enabled" and spams the log. Guard it on a
-    #  flag the injector sets on the window, so ipcHandlers needs no new import.
     $HandlersPath = Join-Path $Work 'dist\ipcHandlers.js'
     if (Test-Path $HandlersPath) {
         $Handlers = [System.IO.File]::ReadAllText($HandlersPath)
-        $H1 = "if (win && process.platform === 'win32') {"
-        if ($Handlers.Contains($H1)) {
-            $Handlers = $Handlers.Replace($H1, "if (win && process.platform === 'win32' && !win.__pixelNoNativeCaption) {")
+        $H1Legacy = "if (win && process.platform === 'win32') {"
+        $H1New = 'if (win && !(0, utils_1.isMacOS)() && !(0, utils_1.hasCustomWindowControls)(win)) {'
+        if ($Handlers.Contains($H1Legacy)) {
+            $Handlers = $Handlers.Replace($H1Legacy, "if (win && process.platform === 'win32' && !win.__pixelNoNativeCaption) {")
+            [System.IO.File]::WriteAllText($HandlersPath, $Handlers, (New-Object System.Text.UTF8Encoding($false)))
+        }
+        elseif ($Handlers.Contains($H1New)) {
+            $Handlers = $Handlers.Replace($H1New, 'if (win && !(0, utils_1.isMacOS)() && !(0, utils_1.hasCustomWindowControls)(win) && !win.__pixelNoNativeCaption) {')
             [System.IO.File]::WriteAllText($HandlersPath, $Handlers, (New-Object System.Text.UTF8Encoding($false)))
         }
         else {
@@ -143,7 +140,14 @@ else {
 if ($NeedsRepack) {
     Write-Step "Repacking app.asar..."
     $NewAsar = "$Asar.pixel-new"
-    npx --yes @electron/asar pack $Work $NewAsar
+    $UnpackedMcp = Join-Path $Resources 'app.asar.unpacked\node_modules\chrome-devtools-mcp'
+    if (Test-Path $UnpackedMcp) {
+        npx --yes $AsarPkg pack $Work $NewAsar --unpack-dir "node_modules/chrome-devtools-mcp"
+        if (Test-Path "$NewAsar.unpacked") { Remove-Item "$NewAsar.unpacked" -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    else {
+        npx --yes $AsarPkg pack $Work $NewAsar
+    }
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $NewAsar)) { Fail "asar pack failed - app.asar was NOT modified." }
     Move-Item $NewAsar $Asar -Force
 }
